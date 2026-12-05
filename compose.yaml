@@ -8,7 +8,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLAMA_URL: http://llama:8080
       UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-180}
-      CRM_URL: ${CRM_URL:-http://mock-crm:8000/client/add-note}
+      CRM_URL: ${CRM_URL:-http://mock-crm:8000/public/client/add-note}
       CRM_API_KEY: ${CRM_API_KEY:-}
       CRM_AGENT_BINDINGS: ${CRM_AGENT_BINDINGS:-}
     volumes:

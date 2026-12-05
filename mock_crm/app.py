@@ -35,9 +35,10 @@ def _phone(value: Any) -> str:
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
+    detail = {"status": "error", "error_code": code, "message": message}
     return JSONResponse(
         status_code=status,
-        content={"status": "error", "error_code": code, "message": message},
+        content={"status": "error", "error": detail, "message": detail},
     )
 
 
@@ -53,7 +54,11 @@ def create_app(
     api_key: str | None = None,
     view_password: str | None = None,
     fixtures: dict[str, Any] | None = None,
+    success_status_code: int = 201,
 ) -> FastAPI:
+    # Default to the corrected API; tests can reproduce the documented bug.
+    if success_status_code not in (200, 201, 500):
+        raise ValueError("Invalid mock success status code")
     api_key = api_key if api_key is not None else os.getenv("MOCK_CRM_API_KEY")
     view_password = (
         view_password if view_password is not None else os.getenv("MOCK_CRM_VIEW_PASSWORD")
@@ -100,7 +105,7 @@ def create_app(
     async def health():
         return {"status": "ok"}
 
-    @app.post("/client/add-note")
+    @app.post("/public/client/add-note")
     async def add_note(request: Request):
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             return _error(415, "invalid_request", "Ожидается application/json")
@@ -139,15 +144,15 @@ def create_app(
         has_address = isinstance(address, dict) and bool(
             address.get("street_name") and address.get("house_number")
         )
-        if not client_phone:
-            if has_address:
-                return _error(501, "not_implemented", "Поиск по адресу еще не реализован полноценно")
+        if not client_phone and not has_address:
             return _error(400, "niether_phone_nor_address", "Не указан ни телефон клиента ни адрес")
 
         user_phone = _phone(payload.get("user_phone"))
         agent = next((item for item in agents if item["active"] and _phone(item["phone"]) == user_phone), None)
         if agent is None:
             return _error(404, "no_user_by_phone", "Не найден активный сотрудник с таким телефоном.")
+        if not client_phone:
+            return _error(501, "not_implemented", "Поиск по адресу еще не реализован полноценно")
         matches = [
             item for item in clients
             if _phone(item["phone"]) == client_phone and item["company_id"] == agent["company_id"]
@@ -170,11 +175,14 @@ def create_app(
             "type": "public",
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-        return JSONResponse(status_code=201, content={
+        return JSONResponse(status_code=success_status_code, content={
             "status": "success",
-            "agent": {key: agent[key] for key in ("id", "company_id", "full_name")},
-            "client_id": client["id"],
-            "message": "Заметка добавлена!",
+            "data": {
+                "status": "success",
+                "agent": {key: agent[key] for key in ("id", "company_id", "full_name")},
+                "client_id": client["id"],
+                "message": "Заметка добавлена!",
+            },
         })
 
     @app.get("/api/notes", dependencies=[Depends(require_viewer)])
