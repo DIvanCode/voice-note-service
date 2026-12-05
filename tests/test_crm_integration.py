@@ -28,10 +28,17 @@ def _note(lead=CLIENT, topic="Встреча", description="Текст"):
 async def test_save_and_view_requires_separate_password(app):
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
         payload = {"key": KEY, "note": "Тема: Встреча\n\nОписание: Договорились", "user_phone": AGENT, "client_phone": CLIENT}
-        saved = await client.post("/client/add-note", json=payload)
+        saved = await client.post("/public/client/add-note", json=payload)
         assert saved.status_code == 201
-        assert saved.json()["client_id"] == 789
-        assert saved.json()["agent"]["id"] == 123
+        assert saved.json() == {
+            "status": "success",
+            "data": {
+                "status": "success",
+                "agent": {"id": 123, "company_id": 456, "full_name": "Тестовый Агент"},
+                "client_id": 789,
+                "message": "Заметка добавлена!",
+            },
+        }
         assert (await client.get("/api/notes")).status_code == 401
         assert (await client.get("/notes", auth=("viewer", "bad"))).status_code == 401
         notes = await client.get("/api/notes", auth=("viewer", VIEW))
@@ -66,9 +73,14 @@ async def test_mock_rejects_and_does_not_store_invalid_requests(app):
     ]
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
         for body, code, error in cases:
-            response = await client.post("/client/add-note", json=body)
+            response = await client.post("/public/client/add-note", json=body)
             assert response.status_code == code
-            assert response.json()["error_code"] == error
+            body = response.json()
+            assert body["status"] == "error"
+            assert body["error"]["status"] == "error"
+            assert body["error"]["error_code"] == error
+            assert isinstance(body["error"]["message"], str)
+            assert body["message"] == body["error"]
         response = await client.get("/api/notes", auth=("viewer", VIEW))
         assert response.json()["notes"] == []
 
@@ -76,7 +88,7 @@ async def test_mock_rejects_and_does_not_store_invalid_requests(app):
 @pytest.mark.asyncio
 async def test_dashboard_escapes_html(app):
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
-        r = await client.post("/client/add-note", json={"key": KEY, "note": "<script>alert(1)</script>", "user_phone": AGENT, "client_phone": CLIENT})
+        r = await client.post("/public/client/add-note", json={"key": KEY, "note": "<script>alert(1)</script>", "user_phone": AGENT, "client_phone": CLIENT})
         assert r.status_code == 201
         page = await client.get("/notes", auth=("viewer", VIEW))
         assert "&lt;script&gt;" in page.text
@@ -89,7 +101,7 @@ async def test_descriptive_fields_sent_to_crm_and_successful_http_500_accepted()
 
     def handler(request):
         calls.append(request)
-        assert request.url.path == "/client/add-note"
+        assert request.url.path == "/public/client/add-note"
         payload = json.loads(request.content)
         assert payload == {
             "key": KEY,
@@ -99,12 +111,15 @@ async def test_descriptive_fields_sent_to_crm_and_successful_http_500_accepted()
         }
         return httpx.Response(500, json={
             "status": "success",
-            "agent": {"id": 123, "company_id": 456, "full_name": "Тестовый Агент"},
-            "client_id": 789,
-            "message": "Заметка добавлена!",
+            "data": {
+                "status": "success",
+                "agent": {"id": 123, "company_id": 456, "full_name": "Тестовый Агент"},
+                "client_id": 789,
+                "message": "Заметка добавлена!",
+            },
         })
 
-    crm = CRMService("http://mock-crm:8000/client/add-note", KEY, transport=httpx.MockTransport(handler))
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=httpx.MockTransport(handler))
     await crm.create_note(Note(
         lead="+" + CLIENT, topic="Встреча", description="Текст",
         next_step="Позвонить", deadline="Завтра", additional_info="Договор",
@@ -118,9 +133,10 @@ async def test_errors_are_safe_and_no_retries():
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(500, json={"status": "error", "error_code": "internal_server_error", "message": "secret note"})
+        detail = {"status": "error", "error_code": "internal_server_error", "message": "secret note"}
+        return httpx.Response(500, json={"status": "error", "error": detail, "message": detail})
 
-    crm = CRMService("http://mock-crm:8000/client/add-note", KEY, transport=httpx.MockTransport(handler))
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=httpx.MockTransport(handler))
     with pytest.raises(CRMError) as exc:
         await crm.create_note(_note(), user_phone=AGENT)
     assert exc.value.code == "unknown_result"
@@ -134,14 +150,14 @@ def test_agent_bindings_and_https_policy():
         with pytest.raises(ValueError):
             parse_agent_bindings(value)
     with pytest.raises(ValueError):
-        CRMService("http://example.com/client/add-note", KEY)
+        CRMService("http://example.com/public/client/add-note", KEY)
     with pytest.raises(ValueError):
-        CRMService("https://example.com/client/add-note?key=secret", KEY)
+        CRMService("https://example.com/public/client/add-note?key=secret", KEY)
 
 
 @pytest.mark.asyncio
 async def test_http_client_to_mock_end_to_end(app):
-    crm = CRMService("http://mock-crm:8000/client/add-note", KEY, transport=ASGITransport(app=app))
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=ASGITransport(app=app))
     await crm.create_note(Note(lead=CLIENT, topic="Сделка", description="Обсудили цену"), user_phone=AGENT)
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
         resp = await client.get("/api/notes", auth=("viewer", VIEW))
@@ -156,7 +172,7 @@ async def test_http_client_to_mock_end_to_end(app):
 async def test_synthetic_phone_not_sent_to_production_even_if_fields_change(lead):
     calls = []
     crm = CRMService(
-        "https://your-crm.example/client/add-note",
+        "https://your-crm.example/public/client/add-note",
         KEY,
         transport=httpx.MockTransport(lambda request: calls.append(request) or httpx.Response(201)),
     )
@@ -170,7 +186,7 @@ async def test_synthetic_phone_not_sent_to_production_even_if_fields_change(lead
 async def test_address_lead_is_not_sent_or_guessed():
     calls = []
     crm = CRMService(
-        "http://mock-crm:8000/client/add-note",
+        "http://mock-crm:8000/public/client/add-note",
         KEY,
         transport=httpx.MockTransport(lambda request: calls.append(request) or httpx.Response(201)),
     )
@@ -188,12 +204,15 @@ async def test_non_placeholder_phone_sends_to_real_crm():
         sent.append(json.loads(request.content))
         return httpx.Response(201, json={
             "status": "success",
-            "agent": {"id": 123, "company_id": 456, "full_name": "Тестовый Агент"},
-            "client_id": 790,
-            "message": "Заметка добавлена!",
+            "data": {
+                "status": "success",
+                "agent": {"id": 123, "company_id": 456, "full_name": "Тестовый Агент"},
+                "client_id": 790,
+                "message": "Заметка добавлена!",
+            },
         })
 
-    crm = CRMService("https://your-crm.example/client/add-note", KEY, transport=httpx.MockTransport(handler))
+    crm = CRMService("https://your-crm.example/public/client/add-note", KEY, transport=httpx.MockTransport(handler))
     await crm.create_note(_note(lead="+79997654321"), user_phone=AGENT)
     assert len(sent) == 1
     assert sent[0]["client_phone"] == "79997654321"
@@ -207,7 +226,7 @@ async def test_transport_errors_are_uncertain_and_not_retried():
         calls.append(request)
         raise httpx.ReadTimeout("sensitive upstream exception")
 
-    crm = CRMService("http://mock-crm:8000/client/add-note", KEY, transport=httpx.MockTransport(broken))
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=httpx.MockTransport(broken))
     with pytest.raises(CRMError) as exc:
         await crm.create_note(_note(), user_phone=AGENT)
     assert exc.value.code == "unknown_result"
@@ -227,7 +246,7 @@ async def test_notes_ui_escapes_client_and_agent_names_from_fixtures():
     }
     app = create_app(api_key=KEY, view_password=VIEW, fixtures=fixtures)
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
-        saved = await client.post("/client/add-note", json={
+        saved = await client.post("/public/client/add-note", json={
             "key": KEY, "note": "Лид: " + CLIENT + "\n\nТема: Тест",
             "user_phone": AGENT, "client_phone": CLIENT,
         })
@@ -241,7 +260,7 @@ async def test_notes_ui_escapes_client_and_agent_names_from_fixtures():
 
 @pytest.mark.asyncio
 async def test_only_filled_descriptive_fields_are_included_without_lead(app):
-    crm = CRMService("http://mock-crm:8000/client/add-note", KEY, transport=ASGITransport(app=app))
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=ASGITransport(app=app))
     await crm.create_note(
         Note(lead="+" + CLIENT, topic="Встреча", description="  Показ квартиры  ", next_step=None,
              deadline="  ", additional_info="Нужна парковка"),
@@ -259,3 +278,81 @@ async def test_only_filled_descriptive_fields_are_included_without_lead(app):
         assert "Дополнительная информация: Нужна парковка" in page.text
         assert "Следующий шаг:" not in page.text
         assert "Срок:" not in page.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 201, 500])
+async def test_nested_success_from_mock_saves_once(status):
+    app = create_app(api_key=KEY, view_password=VIEW, success_status_code=status)
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=ASGITransport(app=app))
+    await crm.create_note(_note(), user_phone=AGENT)
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
+        notes = (await client.get("/api/notes", auth=("viewer", VIEW))).json()["notes"]
+    assert len(notes) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "code", "expected"), [
+    (403, "no_key", "no_key"),
+    (400, "bad_key", "bad_key"),
+    (400, "empty_note", "empty_note"),
+    (400, "niether_phone_nor_address", "niether_phone_nor_address"),
+    (404, "no_user_by_phone", "no_user_by_phone"),
+    (404, "no_client_by_phone", "no_client_by_phone"),
+    (409, "redundant_client_by_phone", "redundant_client_by_phone"),
+    (501, "not_implemented", "not_implemented"),
+    (500, "internal_server_error", "unknown_result"),
+    (500, "no_client_by_phone", "unknown_result"),
+    (200, "no_client_by_phone", "unknown_result"),
+    (400, ["malformed"], "unknown_result"),
+])
+async def test_nested_error_mapping(status, code, expected):
+    detail = {"status": "error", "error_code": code, "message": "sensitive upstream message"}
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(status, json={"status": "error", "error": detail, "message": detail})
+
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=httpx.MockTransport(handler))
+    with pytest.raises(CRMError) as exc:
+        await crm.create_note(_note(), user_phone=AGENT)
+    assert exc.value.code == expected
+    assert "sensitive" not in exc.value.user_message
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {"status": "success", "agent": {"id": 123, "company_id": 456, "full_name": "Agent"}, "client_id": 789},
+    {"status": "success", "data": None},
+    {"status": "success", "data": {"status": "error", "agent": {"id": 123, "company_id": 456, "full_name": "Agent"}, "client_id": 789, "message": "x"}},
+    {"status": "success", "data": {"status": "success", "agent": {"id": 123, "company_id": 456, "full_name": "Agent"}, "client_id": True, "message": "x"}},
+    {"status": "success", "data": {"status": "success", "agent": {"id": 123, "company_id": 456, "full_name": "Agent"}, "client_id": 789}},
+])
+async def test_malformed_success_is_uncertain_even_with_500(payload):
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=httpx.MockTransport(
+        lambda request: httpx.Response(500, json=payload)))
+    with pytest.raises(CRMError) as exc:
+        await crm.create_note(_note(), user_phone=AGENT)
+    assert exc.value.code == "unknown_result"
+
+
+@pytest.mark.asyncio
+async def test_mock_requires_new_path_and_checks_agent_before_address_search(app):
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://mock-crm") as client:
+        payload = {"key": KEY, "note": "Тест", "user_phone": AGENT, "client_phone": CLIENT}
+        assert (await client.post("/client/add-note", json=payload)).status_code == 404
+        address_only = {**payload, "client_phone": "", "client_address": {"street_name": "Тест", "house_number": "1"}}
+        response = await client.post("/public/client/add-note", json={**address_only, "user_phone": ""})
+        assert response.status_code == 404
+        assert response.json()["error"]["error_code"] == "no_user_by_phone"
+        response = await client.post("/public/client/add-note", json=address_only)
+        assert response.status_code == 501
+        assert response.json()["error"]["error_code"] == "not_implemented"
+        assert (await client.get("/api/notes", auth=("viewer", VIEW))).json()["notes"] == []
+
+
+def test_old_endpoint_is_rejected():
+    with pytest.raises(ValueError):
+        CRMService("https://your-crm.example/client/add-note", KEY)

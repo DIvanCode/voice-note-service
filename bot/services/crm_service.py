@@ -81,7 +81,7 @@ def _validate_url(url: str) -> None:
             and parsed.password is None
             and not parsed.query
             and not parsed.fragment
-            and parsed.path == "/client/add-note"
+            and parsed.path == "/public/client/add-note"
             and (parsed.scheme == "https" or parsed.hostname in {"mock-crm", "localhost", "127.0.0.1"})
         )
         if valid:
@@ -158,14 +158,18 @@ class CRMService:
         if not isinstance(result, dict):
             raise CRMError("unknown_result")
         if result.get("status") == "success":
-            agent = result.get("agent")
+            data = result.get("data")
+            if not isinstance(data, dict) or data.get("status") != "success":
+                raise CRMError("unknown_result")
+            agent = data.get("agent")
             valid_success = (
                 response.status_code in (200, 201, 500)
                 and isinstance(agent, dict)
                 and type(agent.get("id")) is int
                 and type(agent.get("company_id")) is int
                 and isinstance(agent.get("full_name"), str)
-                and type(result.get("client_id")) is int
+                and type(data.get("client_id")) is int
+                and isinstance(data.get("message"), str)
             )
             if valid_success:
                 # The documented legacy CRM can return HTTP 500 with a valid
@@ -173,12 +177,23 @@ class CRMService:
                 return
             raise CRMError("unknown_result")
 
+        # Only documented rejection/status pairs are safe to report as known
+        # failures. In particular 501 is a definitive address-search rejection,
+        # whereas 500 (even internal_server_error) leaves delivery uncertain.
         known_errors = {
-            "no_key", "bad_key", "empty_note", "niether_phone_nor_address",
-            "no_user_by_phone", "no_client_by_phone", "redundant_client_by_phone",
-            "not_implemented", "invalid_request",
+            "no_key": {403},
+            "bad_key": {400},
+            "empty_note": {400},
+            "niether_phone_nor_address": {400},
+            "no_user_by_phone": {404},
+            "no_client_by_phone": {404},
+            "redundant_client_by_phone": {409},
+            "not_implemented": {501},
+            "invalid_request": {400, 413, 415},
         }
-        if result.get("status") == "error" and response.status_code < 500:
-            code = result.get("error_code")
-            raise CRMError(code if code in known_errors else "unknown_result")
+        error = result.get("error")
+        if result.get("status") == "error" and isinstance(error, dict) and error.get("status") == "error":
+            code = error.get("error_code")
+            if isinstance(code, str) and response.status_code in known_errors.get(code, set()):
+                raise CRMError(code)
         raise CRMError("unknown_result")
