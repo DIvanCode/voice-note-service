@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block content %}<a class="back" href="/clients">← Клиенты</a>
+<h1>{{ 'Редактировать клиента' if row.id else 'Новый клиент' }}</h1><form class="form" method="post">
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><label for="full_name">ФИО *</label><input id="full_name" name="full_name" required maxlength="300" value="{{ row.full_name|default('') }}">
+<label for="phone">Телефон *</label><input id="phone" name="phone" type="tel" required maxlength="40" value="{{ row.phone|default('') }}">
+{% if user.role=='admin' %}<label for="owner">Ответственный агент *</label><select id="owner" name="agent_id" required><option value="">Выберите агента</option>{% for a in options %}{% if a.active or a.id|string==row.agent_id|string %}<option value="{{ a.id }}" {% if a.id|string==row.agent_id|string %}selected{% endif %}>{{ a.full_name }}{% if not a.active %} (неактивен){% endif %}</option>{% endif %}{% endfor %}</select>{% endif %}
+<div class="actions"><button>Сохранить</button><a class="button secondary" href="/clients">Отмена</a></div></form>{% endblock %}

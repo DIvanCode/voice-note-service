@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}<a class="back" href="/agents">← Агенты</a><h1>{{ 'Редактировать агента' if row.id else 'Новый агент' }}</h1>
+<form class="form" method="post"><input type="hidden" name="csrf" value="{{ user.csrf }}">
+<label for="full_name">ФИО *</label><input id="full_name" name="full_name" required maxlength="300" value="{{ row.full_name|default('') }}">
+<label for="phone">Телефон *</label><input id="phone" name="phone" required type="tel" maxlength="40" value="{{ row.phone|default('') }}">
+<label for="login">Логин *</label><input id="login" name="login" required maxlength="100" value="{{ row.login|default('') }}">
+<label for="password">{{ 'Новый пароль (необязательно)' if row.id else 'Пароль *' }}</label><input id="password" name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" {% if not row.id %}required{% endif %}>
+<label for="telegram_id">Telegram User ID</label><input id="telegram_id" name="telegram_id" inputmode="numeric" pattern="[0-9]+" value="{{ row.telegram_id or '' }}">
+<label for="active">Статус</label><select id="active" name="active"><option value="true" {% if row.active %}selected{% endif %}>Активен</option><option value="false" {% if not row.active %}selected{% endif %}>Неактивен</option></select>
+<div class="actions"><button>Сохранить</button><a class="button secondary" href="/agents">Отмена</a></div></form>{% endblock %}

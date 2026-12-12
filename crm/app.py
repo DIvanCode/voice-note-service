@@ -65,6 +65,12 @@ def save_note(payload,api_key):
 async def json_body(request):
     if request.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
         raise HTTPException(415,"Ожидается application/json")
+    try:
+        content_length=int(request.headers.get("content-length") or 0)
+    except ValueError:
+        raise HTTPException(400,"Некорректный Content-Length") from None
+    if content_length>MAX_REQUEST_BYTES:
+        raise HTTPException(413,"Слишком большой запрос")
     raw=bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
@@ -204,6 +210,15 @@ def create_app():
     def client_notes(entity_id: int,user=Depends(identity)):
         return {"notes":domain.notes(user,entity_id)}
 
-    from crm.web import router
+    from crm.web import router, render, redirect
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request, exc):
+        if request.url.path.startswith(("/api/", "/public/")):
+            return JSONResponse({"detail":exc.detail},status_code=exc.status_code,headers=exc.headers)
+        if exc.status_code==401 and request.url.path!="/login":
+            return redirect("/login")
+        return render("error",status=exc.status_code,code=exc.status_code,message=exc.detail)
+
     app.include_router(router)
     return app

@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}<a class="back" href="/agents">← Агенты</a><h1>{{ row.full_name }}</h1>
+<dl><dt>ID</dt><dd>{{ row.id }}</dd><dt>Логин</dt><dd>{{ row.login }}</dd><dt>Телефон</dt><dd>+{{ row.phone }}</dd><dt>Telegram ID</dt><dd>{{ row.telegram_id or 'Не привязан' }}</dd><dt>Статус</dt><dd>{{ 'Активен' if row.active else 'Неактивен' }}</dd></dl>
+<div class="actions"><a class="button secondary" href="/agents/{{ row.id }}/edit">Редактировать / сменить пароль</a>{% if row.active %}<a class="button secondary" href="/agents/{{ row.id }}/delete">Деактивировать</a>{% endif %}</div>
+<hr><h2>Клиенты ({{ clients|length }})</h2><div class="tablewrap"><table><thead><tr><th>ФИО</th><th>Телефон</th></tr></thead><tbody>{% for c in clients %}<tr><td><a href="/clients/{{ c.id }}">{{ c.full_name }}</a></td><td>+{{ c.phone }}</td></tr>{% else %}<tr><td colspan="2">Клиентов нет.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}
