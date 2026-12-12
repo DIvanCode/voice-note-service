@@ -82,12 +82,12 @@ def _validate_url(url: str) -> None:
             and not parsed.query
             and not parsed.fragment
             and parsed.path == "/public/client/add-note"
-            and (parsed.scheme == "https" or parsed.hostname in {"mock-crm", "localhost", "127.0.0.1"})
+            and (parsed.scheme == "https" or parsed.hostname in {"crm", "mock-crm", "localhost", "127.0.0.1"})
         )
         if valid:
             _ = parsed.port  # Reject malformed port values.
     except ValueError as exc:
-        raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local mock") from exc
+        raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local CRM") from exc
     if not valid:
         raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local mock")
 
@@ -101,7 +101,13 @@ class CRMService:
         transport: httpx.AsyncBaseTransport | None = None,
     ):
         self._url = api_url if api_url is not None else os.getenv("CRM_URL", "")
-        self._api_key = api_key if api_key is not None else os.getenv("CRM_API_KEY", "")
+        if api_key is not None:
+            self._api_key = api_key
+        elif self._url and urlsplit(self._url).scheme == "http":
+            self._api_key = os.getenv("CRM_LOCAL_API_KEY") or os.getenv("CRM_API_KEY", "")
+        else:
+            # Never fall back to the local secret when sending to external HTTPS CRM.
+            self._api_key = os.getenv("CRM_API_KEY", "")
         self._transport = transport
         if self._url:
             _validate_url(self._url)

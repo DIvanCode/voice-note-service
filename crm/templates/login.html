@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Вход · CRM{% endblock %}{% block content %}
+<main class="login"><h1>CRM</h1><h2>Вход в систему</h2><form method="post" action="/login">
+<input type="hidden" name="csrf" value="{{ login_csrf }}"><label for="login">Логин</label><input id="login" name="login" required maxlength="100" autocomplete="username">
+<label for="password">Пароль</label><input id="password" name="password" type="password" required maxlength="256" autocomplete="current-password">
+<div class="actions"><button>Войти</button></div></form></main>{% endblock %}

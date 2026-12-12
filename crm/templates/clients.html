@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Клиенты · CRM{% endblock %}{% block content %}
+<h1>{% if archive %}Архив клиентов{% elif user.role=='admin' %}Все клиенты{% else %}Мои клиенты{% endif %}</h1>
+{% if not archive %}<form class="search" method="get" action="/clients"><input name="q" value="{{ q }}" aria-label="Поиск" placeholder="Поиск по ФИО или телефону">
+{% if options %}<select name="agent_id" aria-label="Ответственный агент"><option value="">Все агенты</option>{% for a in options %}<option value="{{ a.id }}" {% if a.id==agent_id %}selected{% endif %}>{{ a.full_name }}</option>{% endfor %}</select>{% endif %}<button class="secondary">Найти</button><a class="button" href="/clients/new">+ Клиент</a></form>{% endif %}
+<div class="tablewrap"><table><thead><tr><th>ФИО</th><th>Телефон</th>{% if user.role=='admin' %}<th>Агент</th>{% endif %}<th>Заметок</th>{% if archive %}<th>Удалён</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="/clients/{{ r.id }}">{{ r.full_name }}</a></td><td>+{{ r.phone }}</td>{% if user.role=='admin' %}<td>{{ r.agent_name }}</td>{% endif %}<td>{{ r.note_count }}</td>{% if archive %}<td>{{ r.deleted_at|date }}</td>{% endif %}</tr>{% else %}<tr><td colspan="5">Клиентов нет.</td></tr>{% endfor %}
+</tbody></table></div><p class="muted">Всего: {{ rows|length }}</p>{% endblock %}

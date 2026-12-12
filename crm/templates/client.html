@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Клиент · CRM{% endblock %}{% block content %}
+<a class="back" href="{{ '/archive' if row.deleted_at else '/clients' }}">← К списку клиентов</a><h1>{{ row.full_name }}</h1>
+<dl><dt>ID</dt><dd>{{ row.id }}</dd><dt>Телефон</dt><dd>+{{ row.phone }}</dd><dt>Ответственный</dt><dd>{{ row.agent_name }}</dd><dt>Создан</dt><dd>{{ row.created_at|date }}</dd>{% if row.deleted_at %}<dt>В архиве с</dt><dd>{{ row.deleted_at|date }}</dd>{% endif %}</dl>
+<div class="actions">{% if row.deleted_at %}<form method="post" action="/clients/{{ row.id }}/restore"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Восстановить</button></form>{% else %}<a class="button secondary" href="/clients/{{ row.id }}/edit">Редактировать</a><a class="button secondary" href="/clients/{{ row.id }}/delete">Удалить</a>{% endif %}</div>
+<hr><h2>Заметки ({{ notes|length }})</h2>
+{% for n in notes %}<article class="note"><strong>{{ n.agent_full_name }}</strong><div class="muted">{{ n.created_at|date }} · № {{ n.id }}</div><pre>{{ n.note }}</pre></article>{% else %}<p>У клиента пока нет заметок.</p>{% endfor %}{% endblock %}
