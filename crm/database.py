@@ -6,10 +6,14 @@ from psycopg.rows import dict_row
 
 
 def connect():
-    return psycopg.connect(
-        os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5,
-        options="-c statement_timeout=10000",
-    )
+    db = psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5)
+    try:
+        db.execute("SET statement_timeout = '10s'")
+        db.execute("SET TIME ZONE 'UTC'")
+        return db
+    except Exception:
+        db.close()
+        raise
 
 
 def migrate():

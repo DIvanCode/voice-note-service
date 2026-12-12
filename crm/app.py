@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import json
 import os
 import secrets
+import psycopg
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -219,6 +220,14 @@ def create_app():
         if exc.status_code==401 and request.url.path!="/login":
             return redirect("/login")
         return render("error",status=exc.status_code,code=exc.status_code,message=exc.detail)
+
+    @app.exception_handler(psycopg.Error)
+    async def db_error(request, exc):
+        if request.url.path == "/public/client/add-note":
+            return error(503,"internal_server_error","CRM временно недоступна")
+        if request.url.path.startswith("/api/") or request.url.path == "/health":
+            return JSONResponse({"detail":"CRM временно недоступна"},status_code=503)
+        return render("error",status=503,code=503,message="CRM временно недоступна")
 
     app.include_router(router)
     return app

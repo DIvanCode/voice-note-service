@@ -34,14 +34,17 @@ def login(login_name, password, ip):
     with connect() as db:
         db.execute("DELETE FROM login_attempts WHERE expires_at < now()")
         bucket = digest(ip + ":" + login_name.casefold()[:100])
-        attempt = db.execute("""
-            INSERT INTO login_attempts(bucket, attempts, expires_at)
-            VALUES (%s, 1, now() + interval '15 minutes')
-            ON CONFLICT(bucket) DO UPDATE SET attempts = login_attempts.attempts + 1
-            RETURNING attempts
-        """, (bucket,)).fetchone()
+        def increment(key):
+            return db.execute("""
+                INSERT INTO login_attempts(bucket, attempts, expires_at)
+                VALUES (%s, 1, now() + interval '15 minutes')
+                ON CONFLICT(bucket) DO UPDATE SET attempts = login_attempts.attempts + 1
+                RETURNING attempts
+            """, (key,)).fetchone()["attempts"]
+        ip_attempts = increment(digest("ip:" + ip))
+        attempt = increment(bucket)
         user = db.execute("SELECT * FROM users WHERE login=%s AND active", (login_name,)).fetchone()
-    if attempt["attempts"] > 8:
+    if attempt > 8 or ip_attempts > 100:
         raise HTTPException(429, "Слишком много попыток. Попробуйте позже.")
     if not verify(user["password_hash"] if user else None, password):
         raise HTTPException(401, "Неверный логин или пароль")
