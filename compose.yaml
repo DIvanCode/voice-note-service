@@ -8,13 +8,16 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLAMA_URL: http://llama:8080
       UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-180}
-      CRM_URL: ${CRM_URL:-http://mock-crm:8000/public/client/add-note}
-      CRM_API_KEY: ${CRM_API_KEY:-}
-      CRM_AGENT_BINDINGS: ${CRM_AGENT_BINDINGS:-}
+      CRM_URL: ${CRM_URL:-http://crm:8000/public/client/add-note}
+      CRM_API_KEY: ${CRM_API_KEY:-${CRM_LOCAL_API_KEY:-}}
+      CRM_AUTH_URL: ${CRM_AUTH_URL:-http://crm:8000}
+      CRM_AUTH_API_KEY: ${CRM_AUTH_API_KEY:-}
     volumes:
       - whisper_cache:/cache
     depends_on:
       llama:
+        condition: service_healthy
+      crm:
         condition: service_healthy
     read_only: true
     tmpfs:
@@ -22,16 +25,26 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
-  mock-crm:
+  crm:
     build:
       context: .
-      dockerfile: mock_crm/Dockerfile
+      dockerfile: crm/Dockerfile
     restart: unless-stopped
     environment:
-      MOCK_CRM_API_KEY: ${CRM_API_KEY:-}
-      MOCK_CRM_VIEW_PASSWORD: ${MOCK_CRM_VIEW_PASSWORD:-}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://crm:${POSTGRES_PASSWORD:-}@postgres:5432/crm}
+      CRM_API_KEY: ${CRM_LOCAL_API_KEY:-}
+      CRM_AUTH_API_KEY: ${CRM_AUTH_API_KEY:-}
+      CRM_COMPANY_ID: ${CRM_COMPANY_ID:-456}
+      CRM_COOKIE_SECURE: ${CRM_COOKIE_SECURE:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      default:
+        aliases: [mock-crm]
+      database:
     ports:
-      - "127.0.0.1:${MOCK_CRM_PORT:-8765}:8000"
+      - "127.0.0.1:${CRM_PORT:-8765}:8000"
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,noexec,size=16m
@@ -41,9 +54,26 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 10s
       timeout: 3s
-      retries: 3
+      retries: 5
     expose:
       - "8000"
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - crm_postgres:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # One-shot, opt-in migration for Whisper cache owned by the old root image.
   # Runs without network or credentials and has only CAP_CHOWN.
@@ -89,3 +119,8 @@ services:
 
 volumes:
   whisper_cache:
+  crm_postgres:
+
+networks:
+  database:
+    internal: true

@@ -82,12 +82,12 @@ def _validate_url(url: str) -> None:
             and not parsed.query
             and not parsed.fragment
             and parsed.path == "/public/client/add-note"
-            and (parsed.scheme == "https" or parsed.hostname in {"mock-crm", "localhost", "127.0.0.1"})
+            and (parsed.scheme == "https" or parsed.hostname in {"crm", "mock-crm", "localhost", "127.0.0.1"})
         )
         if valid:
             _ = parsed.port  # Reject malformed port values.
     except ValueError as exc:
-        raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local mock") from exc
+        raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local CRM") from exc
     if not valid:
         raise ValueError("CRM_URL must be an HTTPS add-note endpoint or the local mock")
 

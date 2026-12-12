@@ -12,10 +12,11 @@ logger = logging.getLogger(__name__)
 
 
 class NoteConfirmationHandler:
-    def __init__(self, telegram_service, crm_service, user_phones: Mapping[int, str] | None = None):
+    def __init__(self, telegram_service, crm_service, user_phones: Mapping[int, str] | None = None, *, agent_resolver=None):
         self.telegram = telegram_service
         self.crm = crm_service
         self.user_phones = user_phones
+        self.agent_resolver = agent_resolver
 
     async def _restore_preview(
         self, user_id: int, state: Any, note: Note, data: dict[str, Any], notice: str,
@@ -47,7 +48,12 @@ class NoteConfirmationHandler:
             )
             return
 
-        if self.user_phones is not None and user_id not in self.user_phones:
+        resolved_phone = None
+        if self.agent_resolver is not None:
+            resolved_phone = await self.agent_resolver.resolve(user_id)
+        if (self.agent_resolver is not None and not resolved_phone) or (
+            self.user_phones is not None and user_id not in self.user_phones
+        ):
             await self._restore_preview(
                 user_id, state, note, data, "Доступ к CRM не предоставлен.",
             )
@@ -61,7 +67,9 @@ class NoteConfirmationHandler:
             logger.warning("Could not set CRM saving status (%s)", type(exc).__name__)
 
         try:
-            if self.user_phones is None:
+            if self.agent_resolver is not None:
+                await self.crm.create_note(note, user_phone=resolved_phone)
+            elif self.user_phones is None:
                 # Preserve the original small service interface for test doubles.
                 await self.crm.create_note(note)
             else:

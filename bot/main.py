@@ -13,7 +13,8 @@ from aiogram.types import CallbackQuery, Message
 from bot.handlers.note_confirmation_handler import NoteConfirmationHandler
 from bot.handlers.note_edit_handler import NoteEditHandler
 from bot.handlers.voice_handler import VoiceHandler
-from bot.services.crm_service import CRMService, parse_agent_bindings
+from bot.services.crm_service import CRMService
+from bot.services.agent_service import AgentService
 from bot.services.note_extraction_service import NoteExtractionService
 from bot.services.speech_to_text_service import SpeechToTextService
 from bot.services.telegram_service import TelegramService
@@ -59,14 +60,21 @@ def build_router(
     confirmation_handler: NoteConfirmationHandler,
     edit_handler: NoteEditHandler,
     agent_bindings: dict[int, str] | None = None,
+    *, agent_resolver: AgentService | None = None,
 ) -> Router:
     router = Router()
     allowed = set(agent_bindings or {})
 
+    async def is_allowed(user_id: int) -> bool:
+        if agent_resolver is not None:
+            return bool(await agent_resolver.resolve(user_id))
+        # Static injection is retained only for isolated router tests.
+        return user_id in allowed
+
     async def valid_callback(callback: CallbackQuery) -> bool:
         if (
             callback.from_user is None
-            or callback.from_user.id not in allowed
+            or not await is_allowed(callback.from_user.id)
             or callback.message is None
             or callback.message.chat.type != "private"
         ):
@@ -78,7 +86,7 @@ def build_router(
     async def on_start(message: Message, state: FSMContext) -> None:
         if message.from_user is None or message.chat.type != "private":
             return
-        if message.from_user.id not in allowed:
+        if not await is_allowed(message.from_user.id):
             await telegram_service.send_error(message.from_user.id, "Доступ к боту не предоставлен.")
             return
         if await state.get_state() is not None:
@@ -90,7 +98,7 @@ def build_router(
     async def on_voice(message: Message, state: FSMContext) -> None:
         if message.from_user is None or message.chat.type != "private":
             return
-        if message.from_user.id not in allowed:
+        if not await is_allowed(message.from_user.id):
             await telegram_service.send_error(message.from_user.id, "Доступ к боту не предоставлен.")
             return
         await voice_handler.handle_voice(message, state)
@@ -157,7 +165,7 @@ def build_router(
     async def on_edit_text(message: Message, state: FSMContext) -> None:
         if (
             message.from_user is None
-            or message.from_user.id not in allowed
+            or not await is_allowed(message.from_user.id)
             or message.chat.type != "private"
             or await state.get_state() != NoteState.EDITING.value
             or message.text is None
@@ -175,11 +183,7 @@ async def main() -> None:
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is required")
 
-    # Explicit mapping prevents an unknown Telegram account from impersonating
-    # an employee using a shared CRM API key.
-    agent_bindings = parse_agent_bindings(os.getenv("CRM_AGENT_BINDINGS") or "{}")
-    if not agent_bindings:
-        logging.warning("No CRM_AGENT_BINDINGS configured: bot denies all users")
+    agent_resolver = AgentService()
 
     bot = Bot(token=token)
     dispatcher = Dispatcher(
@@ -195,7 +199,7 @@ async def main() -> None:
     crm_service = CRMService()
 
     voice_handler = VoiceHandler(telegram_service, stt_service, extraction_service)
-    confirmation_handler = NoteConfirmationHandler(telegram_service, crm_service, agent_bindings)
+    confirmation_handler = NoteConfirmationHandler(telegram_service, crm_service, agent_resolver=agent_resolver)
     edit_handler = NoteEditHandler(telegram_service)
 
     dispatcher.include_router(
@@ -204,7 +208,7 @@ async def main() -> None:
             voice_handler,
             confirmation_handler,
             edit_handler,
-            agent_bindings,
+            agent_resolver=agent_resolver,
         )
     )
 

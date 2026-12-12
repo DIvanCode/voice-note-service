@@ -115,10 +115,14 @@ fi
 
 docker compose "${compose_files[@]}" config --quiet
 docker compose "${compose_files[@]}" pull llama
-# The mock CRM requires separately configured credentials. Keep the quick
-# start functional with bot + llama only; mock is opt-in for this helper.
+# PostgreSQL and CRM are now dependencies even when notes are sent externally.
+for secret in POSTGRES_PASSWORD CRM_LOCAL_API_KEY CRM_AUTH_API_KEY; do
+  if [[ -z "$(env_value "$secret")" ]]; then
+    printf 'Set %s in .env before deploying CRM.\n' "$secret" >&2
+    exit 1
+  fi
+done
 docker compose "${compose_files[@]}" up -d --build bot
 docker compose "${compose_files[@]}" ps
-printf '\nBot started. Configure CRM_AGENT_BINDINGS in .env to authorize your Telegram account.\n'
-printf 'For mock CRM set CRM_API_KEY and MOCK_CRM_VIEW_PASSWORD; then run docker compose up -d --build.\n'
-printf 'To view logs: docker compose %s logs -f bot llama\n' "${compose_files[*]}"
+printf '\nCRM and bot started. Create the first admin: docker compose exec crm python -m crm.cli create-admin --login admin\n'
+printf 'To view logs: docker compose %s logs -f bot crm llama\n' "${compose_files[*]}"
