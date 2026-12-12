@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from crm.database import connect
 
 hasher = PasswordHasher()
@@ -58,7 +58,7 @@ def login(login_name, password, ip):
     return token, csrf
 
 
-def identity(request):
+def identity(request: Request):
     token = request.cookies.get(COOKIE, "")
     if not token or len(token) > 128:
         raise HTTPException(401, "Требуется вход")
