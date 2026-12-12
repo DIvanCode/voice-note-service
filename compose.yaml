@@ -61,6 +61,8 @@ services:
 
   postgres:
     image: postgres:16
+    # Avoid recording client/agent identifiers in constraint failures or SQL logs.
+    command: ["postgres", "-c", "log_min_messages=fatal", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic", "-c", "log_statement=none", "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0"]
     restart: unless-stopped
     environment:
       POSTGRES_DB: crm
