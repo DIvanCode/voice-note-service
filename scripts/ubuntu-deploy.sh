@@ -82,7 +82,7 @@ fi
 unset token
 
 model_file=$(env_value MODEL_FILE)
-model_file=${model_file:-Qwen3-0.6B-Q8_0.gguf}
+model_file=${model_file:-Qwen3-8B-Q4_K_M.gguf}
 if [[ ! "$model_file" =~ ^[[:alnum:]_.-]+\.gguf$ ]]; then
   printf 'MODEL_FILE must be a GGUF filename inside extractor/models/.\n' >&2
   exit 1
@@ -92,19 +92,33 @@ mkdir -p extractor/models
 chmod 755 extractor/models
 model_path="extractor/models/$model_file"
 if [[ ! -s "$model_path" ]]; then
-  if [[ "$model_file" != Qwen3-0.6B-Q8_0.gguf ]]; then
-    printf 'Copy %s to %s and run this script again.\n' "$model_file" "$model_path" >&2
-    exit 1
-  fi
-  printf 'Downloading the default GGUF model (about 640 MB)...\n'
-  partial_path="${model_path}.part"
+  case "$model_file" in
+    Qwen3-8B-Q4_K_M.gguf)
+      model_repo=Qwen3-8B-GGUF
+      model_sha256=d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+      ;;
+    Qwen3-0.6B-Q8_0.gguf)
+      model_repo=Qwen3-0.6B-GGUF
+      model_sha256=
+      ;;
+    *)
+      printf 'Copy %s to %s and run this script again.\n' "$model_file" "$model_path" >&2
+      exit 1
+      ;;
+  esac
+  printf 'Downloading %s...\n' "$model_file"
+  partial_path=$(mktemp "${model_path}.XXXXXX.part")
+  trap 'rm -f -- "$partial_path"' EXIT
   curl --fail --location --retry 3 --output "$partial_path" \
-    'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf?download=true'
-  if [[ $(stat -c %s "$partial_path") -lt 100000000 ]]; then
+    "https://huggingface.co/Qwen/$model_repo/resolve/main/$model_file?download=true"
+  if [[ -n "$model_sha256" ]]; then
+    printf '%s  %s\n' "$model_sha256" "$partial_path" | sha256sum --check --status
+  elif [[ $(stat -c %s "$partial_path") -lt 100000000 ]]; then
     printf 'The downloaded model file is unexpectedly small.\n' >&2
     exit 1
   fi
   mv "$partial_path" "$model_path"
+  trap - EXIT
 fi
 chmod 644 "$model_path"
 

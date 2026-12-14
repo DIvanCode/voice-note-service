@@ -7,6 +7,7 @@ from bot.services.speech_to_text_service import SpeechToTextService
 
 class WorkingSTT(SpeechToTextService):
     def __init__(self):
+        super().__init__(model=FakeWhisperModel())
         self.seen_path: Path | None = None
 
     def _transcribe_file(self, audio_path: Path) -> str:
