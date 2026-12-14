@@ -31,8 +31,8 @@ RUN python -m pip install --no-cache-dir torchaudio==2.11.0+cpu \
         --index-url https://download.pytorch.org/whl/cpu \
     && python -m pip install --no-cache-dir /tmp/gigaam.tar.gz \
     && rm /tmp/gigaam.tar.gz
-RUN OMP_NUM_THREADS=2 python -c 'from gigaam import load_model; load_model("v4_rnnt", device="cpu", download_root="/tmp/gigaam").to_onnx("/gigaam-onnx"); load_model("vad", device="cpu", download_root="/tmp/gigaam").to_onnx("/gigaam-onnx")' \
-    && rm -rf /tmp/gigaam
+RUN --mount=type=cache,id=gigaam-e9bbf2e,target=/var/cache/gigaam,sharing=locked \
+    OMP_NUM_THREADS=2 python -c 'from gigaam import load_model; load_model("v4_rnnt", device="cpu", download_root="/var/cache/gigaam").to_onnx("/gigaam-onnx"); load_model("vad", device="cpu", download_root="/var/cache/gigaam").to_onnx("/gigaam-onnx")'
 USER 10001:10001
 
 # Keep plain docker build and non-GigaAM deployments compatible.
