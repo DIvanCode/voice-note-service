@@ -37,15 +37,21 @@ def callbacks(markup):
 
 
 @pytest.mark.asyncio
-async def test_start_explains_required_and_recommended_fields():
+@pytest.mark.parametrize("method", ["send_start", "send_next_note_prompt"])
+async def test_prompt_explains_free_form_dictation(method):
     bot = FakeBot()
-    await TelegramService(bot).send_start(42)
+    await getattr(TelegramService(bot), method)(42)
 
     user_id, text, _ = bot.messages[0]
     assert user_id == 42
-    assert "голосом" in text
-    assert "адрес объекта или телефон" in text
-    assert "следующий шаг и срок" in text
+    assert "голос" in text
+    assert "+7, 7 или 8" in text
+    fields = text.split("Шаблон заметки\n")[1].split("\n\n")[0].splitlines()
+    assert [line.split(" — ")[0] for line in fields] == [
+        "Лид*", "Тема", "Описание", "Следующий шаг", "Срок", "Дополнительная информация",
+    ]
+    assert "только телефон клиента" in text
+    assert "в любом порядке" in text
 
 
 @pytest.mark.asyncio
@@ -75,12 +81,22 @@ async def test_preview_updates_original_card_and_allows_confirmation():
     assert bot.messages == []
     assert "Лид:" in text
     assert "Описание:" in text
-    assert "Советую дополнить: Следующий шаг, Срок" in text
+    assert "Следующий шаг" not in text
     assert callbacks(markup) == [
         "note:confirm:voice-100",
         "note:edit:voice-100",
         "note:cancel:voice-100",
     ]
+
+
+@pytest.mark.asyncio
+async def test_phone_only_preview_can_be_confirmed():
+    bot = FakeBot()
+    await TelegramService(bot).send_note_preview(42, Note(lead="+79997654321"), "100", 500)
+    _, _, text, markup = bot.edits[0]
+    assert "Лид:\n+79997654321" in text
+    assert "Тема" not in text
+    assert "note:confirm:100" in callbacks(markup)
 
 
 @pytest.mark.asyncio
@@ -91,7 +107,7 @@ async def test_preview_without_lead_and_topic_has_no_confirmation():
     )
 
     _, _, text, markup = bot.edits[0]
-    assert "добавьте: Лид, Тема" in text
+    assert "Тема" not in text
     assert "телефон клиента" in text
     assert "note:confirm:100" not in callbacks(markup)
 

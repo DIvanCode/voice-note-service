@@ -12,7 +12,7 @@ FIELD_LABELS = {
     "deadline": "Срок",
     "additional_info": "Дополнительная информация",
 }
-REQUIRED_FIELDS = ("lead", "topic")
+REQUIRED_FIELDS = ("lead",)
 RECOMMENDED_FIELDS = ("description", "next_step", "deadline")
 
 

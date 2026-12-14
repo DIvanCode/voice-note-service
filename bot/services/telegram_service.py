@@ -11,6 +11,19 @@ from bot.models.note import FIELD_LABELS, Note
 PREVIEW_DESCRIPTION_LIMIT = 2500
 PREVIEW_FIELD_LIMIT = 180
 
+NOTE_TEMPLATE = (
+    "📋 <b>Рекомендуемый шаблон заметки</b>\n"
+    "<blockquote>"
+    "<b>Лид*</b> — телефон клиента\n"
+    "Тема\n"
+    "Описание\n"
+    "Следующий шаг\n"
+    "Срок\n"
+    "Доп. информация\n"
+    "<i>* — обязательное поле</i>"
+    "</blockquote>\n"
+)
+
 
 class TelegramService:
     def __init__(self, bot: Bot):
@@ -29,9 +42,9 @@ class TelegramService:
         await self.bot.send_message(
             user_id,
             "Привет! Расскажите голосом об итогах встречи — я соберу заметку и покажу её вам перед отправкой в CRM.\n\n"
-            "Для отправки нужны лид (адрес объекта или телефон человека) и тема. "
-            "Описание, следующий шаг и срок лучше тоже указать. При желании добавьте другую важную информацию.\n\n"
+            f"{NOTE_TEMPLATE}\n"
             "Любое поле можно исправить перед подтверждением.",
+	    parse_mode="HTML",
         )
 
     async def send_next_note_prompt(self, user_id: int) -> None:
@@ -40,7 +53,9 @@ class TelegramService:
             user_id,
             "🎙️ Готов к следующей заметке!\n"
             "Отправьте голосовое сообщение об итогах новой встречи. "
-            "Я расшифрую его, подготовлю заметку и дам проверить её перед отправкой в CRM.",
+            "Я расшифрую его, подготовлю заметку и дам проверить её перед отправкой в CRM.\n\n"
+            f"{NOTE_TEMPLATE}",
+	    parse_mode="HTML",
         )
 
     async def send_processing(self, user_id: int) -> int:
@@ -80,14 +95,11 @@ class TelegramService:
         field_lines = [
             f"{label}:\n{TelegramService._preview_value(getattr(note, field), PREVIEW_DESCRIPTION_LIMIT if field == 'description' else PREVIEW_FIELD_LIMIT)}"
             for field, label in FIELD_LABELS.items()
+            if field == "lead" or (getattr(note, field) or "").strip()
         ]
         text = heading + "\n\n" + "\n\n".join(field_lines)
         if show_hints and note.missing_required_fields:
-            labels = ", ".join(FIELD_LABELS[field] for field in note.missing_required_fields)
-            text += f"\n\nЧтобы отправить заметку в CRM, добавьте: {labels}. Для CRM нужен телефон клиента в поле «Лид»."
-        if show_hints and note.missing_recommended_fields:
-            labels = ", ".join(FIELD_LABELS[field] for field in note.missing_recommended_fields)
-            text += f"\n\nСоветую дополнить: {labels}. Заметку можно отправить и без них."
+            text += "\n\nДля отправки в CRM укажите телефон клиента в поле «Лид»."
         return text
 
     async def send_note_preview(

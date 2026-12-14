@@ -7,7 +7,7 @@ from bot.services.note_extraction_service import NoteExtractionService
 
 def fake_extract(text: str) -> dict[str, str | None]:
     return {
-        "lead": "  ул. Лесная, 10  ",
+        "lead": "  +79997654321  ",
         "topic": "Просмотр квартиры",
         "description": text,
         "next_step": "Позвонить клиенту",
@@ -19,17 +19,35 @@ def fake_extract(text: str) -> dict[str, str | None]:
 @pytest.mark.asyncio
 async def test_model_result_maps_to_six_note_fields():
     note = await NoteExtractionService(extract_fn=fake_extract).extract(
-        "  Обсудили квартиру  "
+        "  Обсудили квартиру +79997654321  "
     )
 
-    assert note.lead == "ул. Лесная, 10"
+    assert note.lead == "+79997654321"
     assert note.topic == "Просмотр квартиры"
-    assert note.description == "Обсудили квартиру"
+    assert note.description == "Обсудили квартиру +79997654321"
     assert note.next_step == "Позвонить клиенту"
     assert note.deadline is None
     assert note.additional_info == "Нужна парковка"
     assert note.can_be_sent_to_crm
     assert note.missing_recommended_fields == ("deadline",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "плюс семь девять девять девять семь шесть пять четыре три два один",
+    "Завтра позвонить, телефон клиента +7 (999) 765-43-21",
+])
+async def test_phone_in_any_position_is_accepted(text):
+    note = await NoteExtractionService(extract_fn=fake_extract).extract(text)
+    assert note.lead == "+79997654321"
+
+
+@pytest.mark.asyncio
+async def test_model_phone_is_preserved_when_dictated_in_groups():
+    text = "плюс семь девятьсот девяносто девять семьсот шестьдесят пять сорок три двадцать один"
+    note = await NoteExtractionService(extract_fn=fake_extract).extract(text)
+    assert note.lead == "+79997654321"
+    assert note.can_be_sent_to_crm
 
 
 @pytest.mark.asyncio

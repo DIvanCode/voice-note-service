@@ -23,18 +23,16 @@ def draft(note):
 
 
 @pytest.mark.asyncio
-async def test_note_without_topic_is_not_sent_to_crm():
+async def test_phone_only_note_is_sent_to_crm():
     telegram = FakeTelegram()
     crm = SuccessfulCRM()
-    state = draft(Note(lead="ул. Лесная, 1", topic=None))
+    note = Note(lead="+79997654321")
+    state = draft(note)
 
     await NoteConfirmationHandler(telegram, crm).confirm(1, state)
 
-    assert crm.notes == []
-    assert state.state == NoteState.PREVIEW.value
-    assert telegram.calls[-1][0] == "preview"
-    assert telegram.calls[-1][3] == 500
-    assert "добавьте Тема" in telegram.calls[-1][4]
+    assert crm.notes == [note]
+    assert state.state is None
 
 
 @pytest.mark.asyncio

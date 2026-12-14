@@ -57,7 +57,7 @@ class CRMError(RuntimeError):
             "no_key": "Ошибка авторизации CRM. Обратитесь к администратору.",
             "empty_note": "CRM отклонила пустую заметку. Проверьте текст.",
             "niether_phone_nor_address": "Для сохранения нужен телефон клиента в поле «Лид».",
-            "not_implemented": "Для сохранения в CRM укажите один полный телефон клиента в поле «Лид».",
+            "not_implemented": "В поле «Лид» укажите телефон клиента — +7, 7 или 8 и ещё 10 цифр.",
             "invalid_request": "CRM отклонила данные. Проверьте номер и текст заметки.",
             "test_data": "В заметке остался тестовый номер клиента. Укажите настоящий телефон перед отправкой в CRM.",
         }
@@ -94,14 +94,14 @@ def _phone(phone: str | None) -> str:
     return digits if 6 <= len(digits) <= 18 else ""
 
 
-def _client_phone(lead: str | None) -> str:
+def normalize_client_phone(lead: str | None) -> str:
     if not isinstance(lead, str):
         return ""
     value = lead.strip()
     standard = _phone(value)
     if standard and "+" not in value[1:]:
-        return standard
-    if _TRANSCRIBED_PHONE.fullmatch(value):
+        digits = standard
+    elif _TRANSCRIBED_PHONE.fullmatch(value):
         digits = re.sub(r"[^0-9]", "", value)
     else:
         # Match the entire lead as one sequence of individually spoken digits.
@@ -110,7 +110,11 @@ def _client_phone(lead: str | None) -> str:
         if len(words) != 11 or any(word not in _SPOKEN_DIGITS for word in words):
             return ""
         digits = "".join(_SPOKEN_DIGITS[word] for word in words)
-    return digits if re.fullmatch(r"7[0-9]{10}", digits) else ""
+    if not re.fullmatch(r"[78][0-9]{10}", digits):
+        return ""
+    if digits.startswith("8") and ("+" in value or "плюс" in value.casefold()):
+        return ""
+    return "7" + digits[1:]
 
 
 def _validate_url(url: str) -> None:
@@ -159,23 +163,22 @@ class CRMService:
             raise CRMNotConfiguredError("CRM connection or authorized employee is not configured")
         if not note.can_be_sent_to_crm:
             raise CRMError("invalid_request")
-        # Master accepts a phone or an address as lead. This CRM endpoint
-        # only resolves a client by phone; do not guess using an address.
-        client_phone = _client_phone(note.lead)
+        client_phone = normalize_client_phone(note.lead)
         if not client_phone:
             raise CRMError("not_implemented")
         # Synthetic fixture numbers are for mock CRM only.
         if urlsplit(self._url).scheme == "https" and client_phone == "79990000000":
             raise CRMError("test_data")
 
-        # The lead identifies the CRM client through client_phone; it is not
-        # part of the note body. Include only filled descriptive fields.
+        # CRM requires non-empty text even for a phone-only note.
         body = "\n\n".join(
             f"{FIELD_LABELS[field]}: {value.strip()}"
             for field in FIELD_LABELS
             if field != "lead"
             if isinstance(value := getattr(note, field), str) and value.strip()
         )
+        if not body:
+            body = f"{FIELD_LABELS['lead']}: {client_phone}"
         if len(body) > MAX_NOTE_CHARS:
             raise CRMError("invalid_request")
 

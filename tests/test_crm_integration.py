@@ -193,6 +193,7 @@ async def test_transcribed_client_number_is_normalized_before_crm_lookup(app, le
 @pytest.mark.asyncio
 @pytest.mark.parametrize("lead", [
     "79990000000",
+    "89990000000",
     "+7 (999) 000-00-00",
     "+79990000000",
     "«плюс 7» «999» «000» «0000»",
@@ -215,6 +216,10 @@ async def test_synthetic_phone_not_sent_to_production_even_if_fields_change(lead
 @pytest.mark.asyncio
 @pytest.mark.parametrize("lead", [
     "ул. Лесная, дом 10",
+    "+89997654321",
+    "69997654321",
+    "9997654321",
+    "799976543210",
     "плюс 7, 999, 765",
     "плюс 7, 999, 765, 43, 21 или плюс 7, 999, 000, 00, 00",
     "+79997654321 +79990000000",
@@ -239,7 +244,8 @@ async def test_invalid_client_lead_does_not_reach_crm(lead):
 
 
 @pytest.mark.asyncio
-async def test_non_placeholder_phone_sends_to_real_crm():
+@pytest.mark.parametrize("lead", ["+79997654321", "79997654321", "89997654321", "8 (999) 765-43-21"])
+async def test_non_placeholder_phone_sends_to_real_crm(lead):
     sent = []
 
     def handler(request):
@@ -255,7 +261,7 @@ async def test_non_placeholder_phone_sends_to_real_crm():
         })
 
     crm = CRMService("https://your-crm.example/public/client/add-note", KEY, transport=httpx.MockTransport(handler))
-    await crm.create_note(_note(lead="+79997654321"), user_phone=AGENT)
+    await crm.create_note(_note(lead=lead), user_phone=AGENT)
     assert len(sent) == 1
     assert sent[0]["client_phone"] == "79997654321"
 
@@ -298,6 +304,21 @@ async def test_notes_ui_escapes_client_and_agent_names_from_fixtures():
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page.text
         assert "<script>alert(1)</script>" not in page.text
         assert "<b>Агент</b>" not in page.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({}, f"Лид: {CLIENT}"),
+    ({"deadline": "завтра"}, "Срок: завтра"),
+    ({"description": "Есть балкон"}, "Описание: Есть балкон"),
+])
+async def test_save_without_topic(app, fields, expected):
+    transport = ASGITransport(app=app)
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=transport)
+    await crm.create_note(Note(lead="+" + CLIENT, **fields), user_phone=AGENT)
+    async with httpx.AsyncClient(transport=transport, base_url="http://mock-crm") as client:
+        notes = (await client.get("/api/notes", auth=("viewer", VIEW))).json()["notes"]
+    assert notes[0]["note"] == expected
 
 
 @pytest.mark.asyncio
