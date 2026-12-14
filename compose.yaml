@@ -1,13 +1,17 @@
 services:
   bot:
-    build: .
+    build:
+      context: .
+      target: ${STT_BACKEND:-gigaam}
     restart: unless-stopped
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      STT_BACKEND: ${STT_BACKEND:-gigaam}
+      STT_THREADS: ${STT_THREADS:-4}
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLAMA_URL: http://llama:8080
-      UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-180}
+      UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-300}
       CRM_URL: ${CRM_URL:-http://crm:8000/public/client/add-note}
       CRM_API_KEY: ${CRM_API_KEY:-}
       CRM_LOCAL_API_KEY: ${CRM_LOCAL_API_KEY:-}
@@ -99,17 +103,21 @@ services:
     restart: unless-stopped
     command:
       - --model
-      - /models/${MODEL_FILE:-Qwen3-0.6B-Q8_0.gguf}
+      - /models/${MODEL_FILE:-Qwen3-8B-Q4_K_M.gguf}
       - --host
       - 0.0.0.0
       - --port
       - "8080"
+      - --threads
+      - ${LLAMA_THREADS:-4}
+      - --threads-batch
+      - ${LLAMA_THREADS:-4}
       - --ctx-size
-      - ${LLAMA_CONTEXT:-2048}
+      - ${LLAMA_CONTEXT:-4096}
       - --batch-size
-      - ${LLAMA_BATCH:-32}
+      - ${LLAMA_BATCH:-128}
       - --ubatch-size
-      - ${LLAMA_UBATCH:-16}
+      - ${LLAMA_UBATCH:-64}
       - --parallel
       - ${LLAMA_PARALLEL_SLOTS:-1}
       - --jinja

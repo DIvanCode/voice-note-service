@@ -15,6 +15,7 @@ from bot.handlers.note_edit_handler import NoteEditHandler
 from bot.handlers.voice_handler import VoiceHandler
 from bot.services.crm_service import CRMService
 from bot.services.agent_service import AgentService
+from bot.services.gigaam_recognizer import GigaAMRecognizer
 from bot.services.note_extraction_service import NoteExtractionService
 from bot.services.speech_to_text_service import SpeechToTextService
 from bot.services.telegram_service import TelegramService
@@ -192,9 +193,17 @@ async def main() -> None:
     )
 
     telegram_service = TelegramService(bot)
-    stt_service = SpeechToTextService(
-        model_name=os.getenv("WHISPER_MODEL", "large"),
-    )
+    stt_backend = os.getenv("STT_BACKEND", "whisper")
+    if stt_backend == "gigaam":
+        recognizer = GigaAMRecognizer(
+            os.getenv("GIGAAM_MODELS_DIR", "/gigaam-onnx"),
+            int(os.getenv("STT_THREADS", "4")),
+        )
+        stt_service = SpeechToTextService(model_name="gigaam-v4-rnnt-raw", model=recognizer)
+    elif stt_backend == "whisper":
+        stt_service = SpeechToTextService(model_name=os.getenv("WHISPER_MODEL", "large"))
+    else:
+        raise ValueError(f"Unsupported STT_BACKEND: {stt_backend}")
     extraction_service = NoteExtractionService()
     crm_service = CRMService()
 

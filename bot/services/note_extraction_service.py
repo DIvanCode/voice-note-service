@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
+from functools import partial
 
 from bot.models.note import Note
+from bot.services.inference_queue import InferenceQueue
 from extractor.app.extractor import extract_text, validate_result
 
 
@@ -15,13 +16,14 @@ class NoteExtractionService:
         extract_fn: Callable[[str], dict[str, str | None]] = extract_text,
     ):
         self.extract_fn = extract_fn
+        self._queue = InferenceQueue()
 
     async def extract(self, text: str) -> Note:
         text = text.strip()
         if not text:
             raise ValueError("Transcribed text is empty")
 
-        return await asyncio.to_thread(self._extract_sync, text)
+        return await self._queue.run(partial(self._extract_sync, text))
 
     def _extract_sync(self, text: str) -> Note:
         result = validate_result(self.extract_fn(text))

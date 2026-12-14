@@ -146,7 +146,7 @@ async def test_errors_are_safe_and_no_retries():
 
 def test_agent_bindings_and_https_policy():
     assert parse_agent_bindings('{"123456": "+7 (999) 123-45-67"}') == {123456: "79991234567"}
-    for value in ['{"abc":"79991234567"}', '{"123":"bad"}', '[]', 'garbage']:
+    for value in ['{"abc":"79991234567"}', '{"123":"bad"}', '{"123":"плюс 7, 999, 123, 45, 67"}', '[]', 'garbage']:
         with pytest.raises(ValueError):
             parse_agent_bindings(value)
     with pytest.raises(ValueError):
@@ -168,7 +168,37 @@ async def test_http_client_to_mock_end_to_end(app):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("lead", ["79990000000", "+7 (999) 000-00-00", "+79990000000"])
+@pytest.mark.parametrize(("lead", "client_id"), [
+    ("плюс 7-999-765-4321", 790),
+    ("«плюс 7» «999» «000» «0000»", 789),
+    ("плюс 7, 999, 765, 43, 21", 790),
+    ("плюс 7, 999, 000, 00, 00", 789),
+    ("+7, 999, 000, 00, 00", 789),
+    ('"+7" "999" "765" "43" "21"', 790),
+    ("Телефон клиента: плюс семь девять девять девять семь шесть пять четыре три два один", 790),
+    ("плюс семь, девять девять девять, семь шесть пять, четыре три, два один", 790),
+    ("семь девять девять девять ноль нуль ноль ноль ноль ноль ноль", 789),
+])
+async def test_transcribed_client_number_is_normalized_before_crm_lookup(app, lead, client_id):
+    transport = ASGITransport(app=app)
+    crm = CRMService("http://mock-crm:8000/public/client/add-note", KEY, transport=transport)
+
+    await crm.create_note(_note(lead=lead), user_phone=AGENT)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://mock-crm") as client:
+        response = await client.get("/api/notes", auth=("viewer", VIEW))
+    assert [note["client_id"] for note in response.json()["notes"]] == [client_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lead", [
+    "79990000000",
+    "+7 (999) 000-00-00",
+    "+79990000000",
+    "«плюс 7» «999» «000» «0000»",
+    "плюс 7, 999, 000, 00, 00",
+    "телефон клиента плюс семь девять девять девять ноль ноль ноль ноль ноль ноль ноль",
+])
 async def test_synthetic_phone_not_sent_to_production_even_if_fields_change(lead):
     calls = []
     crm = CRMService(
@@ -183,7 +213,19 @@ async def test_synthetic_phone_not_sent_to_production_even_if_fields_change(lead
 
 
 @pytest.mark.asyncio
-async def test_address_lead_is_not_sent_or_guessed():
+@pytest.mark.parametrize("lead", [
+    "ул. Лесная, дом 10",
+    "плюс 7, 999, 765",
+    "плюс 7, 999, 765, 43, 21 или плюс 7, 999, 000, 00, 00",
+    "+79997654321 +79990000000",
+    "плюс 7, «999, 765, 43, 21",
+    "квартира 79997654321",
+    "плюс семь девять девять девять семь шесть пять четыре три два",
+    "семь девять девять девять семь шесть пять четыре три два один или семь девять девять девять ноль ноль ноль ноль ноль ноль ноль",
+    "семь девять девять девять семь шесть пять четыре три два один семь девять девять девять ноль ноль ноль ноль ноль ноль ноль",
+    "квартира семь девять девять девять семь шесть пять четыре три два один",
+])
+async def test_invalid_client_lead_does_not_reach_crm(lead):
     calls = []
     crm = CRMService(
         "http://mock-crm:8000/public/client/add-note",
@@ -191,7 +233,7 @@ async def test_address_lead_is_not_sent_or_guessed():
         transport=httpx.MockTransport(lambda request: calls.append(request) or httpx.Response(201)),
     )
     with pytest.raises(CRMError) as exc:
-        await crm.create_note(_note(lead="ул. Лесная, дом 10"), user_phone=AGENT)
+        await crm.create_note(_note(lead=lead), user_phone=AGENT)
     assert exc.value.code == "not_implemented"
     assert calls == []
 
